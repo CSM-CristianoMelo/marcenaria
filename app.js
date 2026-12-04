@@ -56,7 +56,7 @@ const S = {
   session: store.get("session",null),
   nome: store.get("nome",""),
   equipe: store.get("equipe",null), membro: true,
-  online: null, syncing: false, tab: "projetos", filter: "todos", pFilter: store.get("pFilter","andamento")
+  online: null, syncing: false, tab: "projetos", filter: "todos", wide: false, lancando: false, busca: "", pBusca: "", sort: {k:"data", dir:-1}, pFilter: store.get("pFilter","andamento")
 };
 function saveLocal(){
   for(const c of Object.keys(COLS)){ store.set(c,[...S.data[c].values()]); store.set("dirty:"+c,[...S.dirty[c]]); }
@@ -194,7 +194,7 @@ const quick = buildLancForm($("quickForm"),{prefix:"q", saveLabel:"Salvar", onSa
   putLocal("lanc", Object.assign({id:newId(), criadoEm:Date.now(), autor:autorPadrao(), excluido:false}, d));
   const k = quick.keep(); quick.fill({data:k.data, projetoId:k.projetoId, tipo:k.tipo});
   toast((d.tipo==="entrada"?"Entrada salva":"Gasto salvo")+(d.valor!=null?": "+money(d.valor):""));
-  quick.focus();
+  if(S.wide) closeLancar(); else quick.focus();
 }});
 quick.fill();
 
@@ -485,12 +485,13 @@ function renderProjetos(){
   const fb=$("pFilters"); fb.innerHTML="";
   filtros.forEach(([k,l,fn]) => { const b=el("button","chip",l+" ("+all.filter(fn).length+")"); b.setAttribute("aria-pressed",String(S.pFilter===k)); b.onclick=()=>{S.pFilter=k;store.set("pFilter",k);render();}; fb.appendChild(b); });
   const fn = (filtros.find(f=>f[0]===S.pFilter)||filtros[0])[2];
-  const ps = all.filter(fn).sort((a,b) => {
+  const qb = S.wide && S.pBusca ? S.pBusca.toLowerCase() : "";
+  const ps = all.filter(fn).filter(p => !qb || [p.cliente,p.titulo,p.telefone,p.obs].some(x => (x||"").toLowerCase().includes(qb))).sort((a,b) => {
     const ea=a.entrega||"9999", eb=b.entrega||"9999";
     return (S.pFilter==="entregues"||S.pFilter==="todos") ? (b.entrega||"").localeCompare(a.entrega||"") || (b.criadoEm||0)-(a.criadoEm||0) : ea.localeCompare(eb) || (b.criadoEm||0)-(a.criadoEm||0);
   });
   const box=$("pList"); box.innerHTML="";
-  if(!ps.length){ box.appendChild(el("div","empty", all.length ? "Nenhum projeto neste filtro." : "Nenhum projeto ainda. Toque em “+ Novo projeto” para cadastrar o primeiro (pode ser um orçamento).")); return; }
+  if(!ps.length){ box.appendChild(el("div","empty", qb ? "Nenhum projeto encontrado para “"+S.pBusca+"”." : all.length ? "Nenhum projeto neste filtro." : "Nenhum projeto ainda. Toque em “+ Novo projeto” para cadastrar o primeiro (pode ser um orçamento).")); return; }
   for(const p of ps){
     const c = contas(p);
     const it=el("button","proj"); it.type="button"; it.onclick=()=>openProj(p.id);
@@ -531,9 +532,11 @@ function renderList(list,inc){
   [["todos","Todos ("+list.length+")"],["entrada","Entradas ("+ent+")"],["saida","Saídas ("+(list.length-ent)+")"],["inc","A completar ("+inc+")"]].forEach(([k,l]) => {
     const b=el("button","chip",l); b.setAttribute("aria-pressed",String(S.filter===k)); b.onclick=()=>{S.filter=k;render();}; fb.appendChild(b);
   });
-  const rows = S.filter==="inc" ? list.filter(isIncomplete) : S.filter==="todos" ? list : list.filter(d=>d.tipo===S.filter);
+  let rows = S.filter==="inc" ? list.filter(isIncomplete) : S.filter==="todos" ? list : list.filter(d=>d.tipo===S.filter);
+  if(S.wide && S.busca){ const q=S.busca.toLowerCase(); rows=rows.filter(d => [d.descricao,projNome(projById(d.projetoId))||"Oficina",d.categoria,d.metodo,d.autor].some(x => (x||"").toLowerCase().includes(q))); }
   const box=$("list"); box.innerHTML="";
-  if(!rows.length){ box.appendChild(el("div","empty", S.filter==="inc" ? "Tudo completo neste mês." : "Nada lançado em "+monthName(S.month)+". Use a aba Lançar.")); return; }
+  if(!rows.length){ box.appendChild(el("div","empty", S.filter==="inc" ? "Tudo completo neste mês." : (S.wide && S.busca) ? "Nada encontrado para “"+S.busca+"”." : "Nada lançado em "+monthName(S.month)+". "+(S.wide?"Clique em “Lançar”, no menu à esquerda (ou tecle N).":"Use a aba Lançar."))); return; }
+  if(S.wide){ renderTable(box,rows); return; }
   const byDay=new Map(); rows.forEach(d => { if(!byDay.has(d.data)) byDay.set(d.data,[]); byDay.get(d.data).push(d); });
   for(const [day,arr] of byDay){
     const sec=el("div","day");
@@ -648,14 +651,65 @@ $("trocaSenha").onclick = async () => {
 };
 $("nome").addEventListener("change", () => { S.nome=$("nome").value.trim(); store.set("nome",S.nome); toast("Nome salvo"); });
 
-const TABS = ["projetos","lancar","extrato","resumo","ajustes"];
-$$("nav.tabs button").forEach(b => b.onclick = () => {
-  S.tab=b.dataset.tab; $$("nav.tabs button").forEach(x=>x.setAttribute("aria-selected",String(x===b)));
-  TABS.forEach(t => $("v-"+t).hidden = t!==S.tab);
-  if(S.tab==="ajustes") renderAccount();
-  if(S.tab==="lancar") quick.refresh();
-  render(); window.scrollTo(0,0);
+function renderTable(box,rows){
+  const cols=[["data","Data",""],["tipo","Tipo",""],["descricao","Descrição",""],["projeto","Projeto",""],["categoria","Categoria",""],["metodo","Pagamento",""],["autor","Lançado por",""],["sit","Situação",""],["valor","Valor","r"]];
+  const key=S.sort.k, dir=S.sort.dir;
+  const pn = d => projNome(projById(d.projetoId)) || "Oficina";
+  const val=(d,k)=> k==="sit" ? (isIncomplete(d)?0:1) : k==="valor" ? (d.valor==null?-1:d.valor*(d.tipo==="entrada"?1:-1)) : k==="projeto" ? pn(d).toLowerCase() : (d[k]||"").toString().toLowerCase();
+  rows=rows.slice().sort((x,y)=>{ const a=val(x,key), b=val(y,key); const c = a<b?-1:a>b?1:0; return c*dir || (y.criadoEm||0)-(x.criadoEm||0); });
+  const w=el("div","tblwrap"); const t=el("table","tbl");
+  const th=el("thead"); const hr=el("tr");
+  cols.forEach(([k,n,c])=>{ const x=el("th",c||null); const bt=el("button",null,n+(k===key?(dir>0?" ▲":" ▼"):"")); bt.type="button";
+    x.setAttribute("aria-sort",k===key?(dir>0?"ascending":"descending"):"none");
+    bt.onclick=()=>{ S.sort = {k, dir: k===key ? -dir : (k==="data"||k==="valor"?-1:1)}; render(); }; x.appendChild(bt); hr.appendChild(x); });
+  th.appendChild(hr); t.appendChild(th);
+  const tb=el("tbody"); const td=(txt,cls)=>el("td",cls||null,txt);
+  for(const d of rows){
+    const tr=el("tr","row"); tr.tabIndex=0;
+    tr.onclick=()=>openLanc(d.id); tr.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); openLanc(d.id); } };
+    const sit=td(""); const tg=el("span");
+    if(S.dirty.lanc.has(d.id)){ tg.className="tag"; tg.textContent="Não enviado"; } else if(isIncomplete(d)){ tg.className="tag inc"; tg.textContent="Completar"; } else { tg.className="faint"; tg.textContent="OK"; }
+    sit.appendChild(tg);
+    const ent=d.tipo==="entrada";
+    tr.append(td(dataBR(d.data),"num"), td(ent?"Entrada":"Saída",ent?"":"faint"), td(d.descricao||"—","desc"+(d.descricao?"":" faint")), td(pn(d),d.projetoId?"":"faint"), td(d.categoria||"—",d.categoria?"":"faint"), td(d.metodo||"—",d.metodo?"":"faint"), td(d.autor||"—","faint"), sit,
+      td(d.valor!=null?(ent?"+ ":"− ")+money(d.valor):"—","r num val "+(ent?"in":"out")));
+    tb.appendChild(tr);
+  }
+  t.appendChild(tb);
+  const ein=rows.filter(d=>d.tipo==="entrada").reduce((s,d)=>s+(d.valor||0),0), eout=rows.filter(d=>d.tipo!=="entrada").reduce((s,d)=>s+(d.valor||0),0);
+  const tf=el("tfoot"); const fr=el("tr"); const l=td(rows.length+(rows.length===1?" lançamento":" lançamentos")+" · entrou "+money(ein)+" · saiu "+money(eout)); l.colSpan=8;
+  const sal=ein-eout; fr.append(l, td("Saldo "+(sal<0?"− ":"")+money(Math.abs(sal)),"r num")); tf.appendChild(fr); t.appendChild(tf);
+  w.appendChild(t); box.appendChild(w);
+}
+function openLancar(){
+  if(!S.wide){ selectTab("lancar"); return; }
+  quick.refresh(); S.lancando=true; $("lancarBk").hidden=false; $("v-lancar").hidden=false; quick.focus();
+}
+function closeLancar(){ const ae=document.activeElement; if(ae && $("v-lancar").contains(ae)) ae.blur(); S.lancando=false; $("lancarBk").hidden=true; if(S.wide) $("v-lancar").hidden=true; }
+$("lancarClose").onclick=closeLancar; $("lancarBk").onclick=closeLancar;
+document.addEventListener("keydown", e => {
+  if(!S.wide) return;
+  if(e.key==="Escape" && S.lancando){ closeLancar(); return; }
+  const tag=(e.target && e.target.tagName)||"";
+  if(!S.lancando && $("sheet").hidden && $("login").hidden && !/INPUT|TEXTAREA|SELECT/.test(tag) && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key==="n"||e.key==="N")){ e.preventDefault(); openLancar(); }
 });
+$("busca").addEventListener("input", () => { S.busca=$("busca").value.trim(); render(); });
+$("pBusca").addEventListener("input", () => { S.pBusca=$("pBusca").value.trim(); render(); });
+const TABS = ["projetos","lancar","extrato","resumo","ajustes"];
+function selectTab(tab){
+  if(S.wide && tab==="lancar"){ tab = S.tab==="lancar" ? "projetos" : S.tab; openLancar(); }
+  S.tab=tab;
+  $$("nav.tabs button").forEach(x=>x.setAttribute("aria-selected",String(x.dataset.tab===tab)));
+  TABS.forEach(t => $("v-"+t).hidden = S.wide && t==="lancar" ? !S.lancando : t!==tab);
+  if(tab==="ajustes") renderAccount();
+  if(tab==="lancar") quick.refresh();
+  render();
+}
+$$("nav.tabs button").forEach(b => b.onclick = () => { selectTab(b.dataset.tab); window.scrollTo(0,0); });
+const WIDE = window.matchMedia("(min-width: 1000px)");
+function onWide(){ S.wide = WIDE.matches; if(!S.wide){ S.lancando=false; $("lancarBk").hidden=true; } selectTab(S.tab); }
+if(WIDE.addEventListener) WIDE.addEventListener("change",onWide); else if(WIDE.addListener) WIDE.addListener(onWide);
+onWide();
 $$(".prevM").forEach(b => b.onclick=()=>{ S.month=shiftMonth(S.month,-1); render(); });
 $$(".nextM").forEach(b => b.onclick=()=>{ S.month=shiftMonth(S.month,1); render(); });
 
