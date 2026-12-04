@@ -198,6 +198,11 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
       <div class="addrow"><input id="nome" placeholder="Como aparece nos lançamentos" autocomplete="given-name"></div>
       <p class="hint" id="contaInfo" style="margin-bottom:0"></p>
     </div>
+    <div class="card" id="senhaCard" hidden>
+      <span class="lbl">Trocar senha</span>
+      <div class="addrow"><input id="novaSenha" type="password" autocomplete="new-password" placeholder="Nova senha (mín. 6)"><button class="btn" id="trocaSenha">Trocar</button></div>
+      <p class="hint" style="margin-bottom:0">A senha é a mesma do Caixa da Família: trocando aqui, muda lá também.</p>
+    </div>
     <div class="card" id="eqCard" hidden>
       <span class="lbl">Quem tem acesso</span>
       <div id="eqList"></div>

@@ -605,7 +605,7 @@ function renderAccount(){
   $("nome").placeholder = autorPadrao() || "Como aparece nos lançamentos";
   $("contaInfo").textContent = !HAS_SYNC ? "Sincronização ainda não configurada: os dados ficam só neste aparelho."
     : S.session ? "Conectado como "+(S.session.user.email||"")+"." : "";
-  $("logout").hidden = !(HAS_SYNC && S.session);
+  $("logout").hidden = !(HAS_SYNC && S.session); $("senhaCard").hidden = !(HAS_SYNC && S.session);
   renderEquipe();
 }
 function renderEquipe(){
@@ -638,6 +638,14 @@ async function addEquipe(){
   catch(e){ toast(e && e.code==="http" ? "Não foi possível adicionar ("+e.status+")" : "Sem internet. Tente de novo."); }
 }
 $("eqAdd").onclick=addEquipe; $("eqNew").addEventListener("keydown",e=>{ if(e.key==="Enter") addEquipe(); });
+$("trocaSenha").onclick = async () => {
+  const v=$("novaSenha").value;
+  if(v.length<6){ toast("Use pelo menos 6 caracteres"); return; }
+  try{ await api("/auth/v1/user",{method:"PUT",body:JSON.stringify({password:v})});
+    const c=store.get("cred",null); if(c) store.set("cred",{e:c.e,s:v});
+    $("novaSenha").value=""; toast("Senha trocada"); }
+  catch(e){ toast(e && e.code==="http" ? "Não foi possível trocar ("+e.status+")" : "Sem internet. Tente de novo."); }
+};
 $("nome").addEventListener("change", () => { S.nome=$("nome").value.trim(); store.set("nome",S.nome); toast("Nome salvo"); });
 
 const TABS = ["projetos","lancar","extrato","resumo","ajustes"];
