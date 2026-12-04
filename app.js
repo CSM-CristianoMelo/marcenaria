@@ -465,6 +465,7 @@ function render(){
   if(S.tab==="projetos") renderProjetos();
   if(S.tab==="extrato") renderList(list,inc);
   if(S.tab==="resumo") renderResumo(list);
+  if(S.tab==="agenda") renderAgenda();
   renderSync();
 }
 
@@ -589,6 +590,56 @@ function renderResumo(list){
   and.forEach(([p,c]) => miniRow(lu,projNome(p),money(c.lucro)+" · "+Math.round(c.margem*100)+"%",()=>openProj(p.id),c.lucro<0?"neg":null));
 }
 
+/* ============ Agenda (calendário) ============ */
+const curto = c => { const v=c/100; if(v>=1e6) return (v/1e6).toLocaleString("pt-BR",{maximumFractionDigits:1})+"M"; if(v>=1000) return (v/1000).toLocaleString("pt-BR",{maximumFractionDigits:v>=1e4?0:1})+"k"; return Math.round(v).toLocaleString("pt-BR"); };
+function diaDados(){
+  const {start,end} = monthRange(S.month); const m = new Map();
+  const get = d => { if(!m.has(d)) m.set(d,{in:0,out:0,nIn:0,nOut:0,lanc:[],ent:[]}); return m.get(d); };
+  alive("lanc").forEach(l => { if(l.data<start || l.data>end) return; const g=get(l.data); g.lanc.push(l); if(l.valor==null) return; if(l.tipo==="entrada"){ g.in+=l.valor; g.nIn++; } else { g.out+=l.valor; g.nOut++; } });
+  alive("proj").forEach(p => { if(!p.entrega || p.status==="Perdido" || p.entrega<start || p.entrega>end) return; get(p.entrega).ent.push(p); });
+  return m;
+}
+function renderAgenda(){
+  const dados = diaDados(); const {start,days} = monthRange(S.month);
+  const [y,mo] = S.month.split("-").map(Number); const first = new Date(y,mo-1,1).getDay();
+  if(!S.calDay || S.calDay.slice(0,7)!==S.month) S.calDay = today().slice(0,7)===S.month ? today() : null;
+  const grid=$("calGrid"); grid.innerHTML="";
+  for(let i=0;i<first;i++) grid.appendChild(el("div","d out"));
+  for(let d=1; d<=days; d++){
+    const key = S.month+"-"+pad(d); const g = dados.get(key);
+    const c = el("button","d"+(key===today()?" hoje":"")); c.type="button"; c.setAttribute("aria-pressed",String(key===S.calDay));
+    c.appendChild(el("span","n",String(d)));
+    if(g){
+      g.ent.forEach(p => { const late = p.status!=="Entregue" && diasAte(p.entrega)<0; const v=el("span","v ent"+(late?" late":"")); v.title="Entrega: "+projNome(p);
+        v.append(el("span","short","📦 "+(p.cliente||p.titulo||"").split(" ")[0]), el("span","full","📦 "+(p.cliente||p.titulo||"Projeto"))); c.appendChild(v); });
+      if(g.in){ const v=el("span","v in"); v.append(el("span","short","+"+curto(g.in)), el("span","full","+ "+money(g.in))); c.appendChild(v); }
+      if(g.out){ const v=el("span","v out"); v.append(el("span","short","−"+curto(g.out)), el("span","full","− "+money(g.out))); c.appendChild(v); }
+    }
+    c.onclick = () => { S.calDay = key; renderAgenda(); };
+    grid.appendChild(c);
+  }
+  const rest = (7 - (first+days)%7)%7; for(let i=0;i<rest;i++) grid.appendChild(el("div","d out"));
+  // detalhes do dia escolhido
+  const info=$("dayInfo"); info.innerHTML="";
+  if(!S.calDay){ info.appendChild(el("p","hint","Toque em um dia para ver os detalhes.")); return; }
+  const g = dados.get(S.calDay);
+  const [yy,mm,dd] = S.calDay.split("-").map(Number);
+  const t = new Date(yy,mm-1,dd).toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"});
+  info.appendChild(el("h3",null,t.charAt(0).toUpperCase()+t.slice(1)));
+  if(!g){ info.appendChild(el("p","hint","Nada neste dia.")); }
+  else{
+    g.ent.forEach(p => { const b=el("button","eitem"); b.type="button"; b.onclick=()=>openProj(p.id);
+      const late = p.status!=="Entregue" && diasAte(p.entrega)<0; if(late) b.style.borderLeftColor="var(--warn)";
+      b.append(el("span",null,"📦 Entrega: "+projNome(p)), el("span","tag "+(p.status==="Entregue"?"ok":late?"late":"acc"), late?"Atrasado":p.status)); info.appendChild(b); });
+    g.lanc.slice().sort((a,b)=>(a.tipo===b.tipo?0:a.tipo==="entrada"?-1:1)).forEach(l => info.appendChild(lancItem(l,()=>openLanc(l.id))));
+    if(g.in||g.out){ const r=el("p","hint num"); r.textContent="Entrou "+money(g.in)+" · saiu "+money(g.out)+" · saldo "+(g.in-g.out<0?"− ":"")+money(Math.abs(g.in-g.out)); info.appendChild(r); }
+  }
+  const acts=el("div","actions"); acts.style.marginTop="8px";
+  const bi=el("button","btn sm in","+ Entrada neste dia"); bi.onclick=()=>openLanc(null,{tipo:"entrada",data:S.calDay});
+  const bo=el("button","btn sm out","+ Saída neste dia"); bo.onclick=()=>openLanc(null,{tipo:"saida",data:S.calDay});
+  acts.append(bi,bo); info.appendChild(acts);
+}
+
 function renderLists(){
   [["saidaEdit","saida"],["entradaEdit","entrada"],["metsEdit","mets"]].forEach(([hid,key]) => {
     const box=$(hid); box.innerHTML="";
@@ -695,7 +746,7 @@ document.addEventListener("keydown", e => {
 });
 $("busca").addEventListener("input", () => { S.busca=$("busca").value.trim(); render(); });
 $("pBusca").addEventListener("input", () => { S.pBusca=$("pBusca").value.trim(); render(); });
-const TABS = ["projetos","lancar","extrato","resumo","ajustes"];
+const TABS = ["projetos","lancar","extrato","agenda","resumo","ajustes"];
 function selectTab(tab){
   if(S.wide && tab==="lancar"){ tab = S.tab==="lancar" ? "projetos" : S.tab; openLancar(); }
   S.tab=tab;

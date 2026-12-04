@@ -133,9 +133,31 @@ section.view{margin-top:14px}
 .addrow .btn{height:42px}
 
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs .in{max-width:600px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+nav.tabs .in{max-width:600px;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
 nav.tabs button{border:0;background:transparent;height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;font-weight:700;color:var(--muted)}
 nav.tabs button svg{width:22px;height:22px}
+@media (max-width:380px){nav.tabs button{font-size:10.5px}}
+
+/* Agenda (calendário) */
+.cal{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.cal .wk,.cal .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.cal .wk div{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;text-align:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.cal .d{min-height:66px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 3px;text-align:left;background:transparent;border-top:0;border-left:0;display:flex;flex-direction:column;gap:2px;min-width:0;font:inherit;color:inherit;cursor:pointer}
+.cal .d:nth-child(7n){border-right:0}
+.cal .d.out{background:var(--bg);cursor:default}
+.cal .d .n{font-size:12px;font-weight:700;color:var(--muted);line-height:1.3}
+.cal .d.hoje .n{color:var(--accent-fg);background:var(--accent);border-radius:999px;padding:0 6px;align-self:flex-start}
+.cal .d[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal .v{font-size:10.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:clip;border-radius:4px;padding:0 2px;line-height:1.5;letter-spacing:-.02em}
+.cal .v.in{color:var(--pos);background:var(--pos-soft)} .cal .v.out{color:var(--neg);background:var(--neg-soft)}
+.cal .v.ent{color:var(--accent);background:var(--accent-soft)} .cal .v.ent.late{color:var(--warn);background:var(--warn-soft)}
+.cal .v .full{display:none}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:10px 0 0}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.dayinfo{margin-top:12px}
+.dayinfo h3{font-size:14px;margin:0 0 8px}
+.eitem{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:10px 12px;margin-bottom:6px;font-weight:700}
 nav.tabs button[aria-selected="true"]{color:var(--accent)}
 
 .sheet{position:fixed;inset:0;z-index:20;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center}
@@ -198,6 +220,13 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   #v-lancar>.card{border:0;padding:0}
   .lhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
   .lhead h2{margin:0;font-size:18px}
+  .cal .d{min-height:112px;padding:6px}
+  .cal .v{font-size:12px;padding:1px 5px}
+  .cal .v .full{display:inline} .cal .v .short{display:none}
+  #v-agenda{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+  #v-agenda>.month,#v-agenda>.legend{grid-column:1/-1}
+  #v-agenda>.legend{margin:0}
+  #v-agenda .dayinfo{margin-top:0;position:sticky;top:24px}
   #v-resumo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
   #v-resumo>.month,#v-resumo>.kpis,#v-resumo>.actions,#v-resumo>.hint{grid-column:1/-1}
   #v-resumo>.card,#v-resumo>.actions{margin:0!important}
@@ -237,6 +266,13 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
     <div class="month"><button class="prevM" aria-label="Mês anterior">‹</button><div class="m mLabel"></div><button class="nextM" aria-label="Próximo mês">›</button></div>
     <div class="filters"><div class="filters" id="filters" style="margin:0"></div><input id="busca" class="busca" type="search" placeholder="Buscar descrição, projeto, categoria…" aria-label="Buscar"></div>
     <div id="list"></div>
+  </section>
+
+  <section class="view" id="v-agenda" hidden>
+    <div class="month"><button class="prevM" aria-label="Mês anterior">‹</button><div class="m mLabel"></div><button class="nextM" aria-label="Próximo mês">›</button></div>
+    <div class="cal"><div class="wk"><div>Dom</div><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div></div><div class="grid" id="calGrid"></div></div>
+    <div class="dayinfo" id="dayInfo"></div>
+    <div class="legend"><span><i style="background:var(--pos)"></i>Entrada</span><span><i style="background:var(--neg)"></i>Saída</span><span><i style="background:var(--accent)"></i>Entrega de projeto</span><span><i style="background:var(--warn)"></i>Entrega atrasada</span></div>
   </section>
 
   <section class="view" id="v-resumo" hidden>
@@ -294,7 +330,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
       <p class="hint" style="margin:0">iPhone: no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”. Android: no Chrome, menu ⋮ e “Instalar app”. Depois da primeira abertura com internet, o app funciona sem conexão e envia tudo quando a internet voltar.</p>
     </div>
     <div class="actions" style="margin-top:12px"><button class="btn danger" id="logout" hidden>Sair desta conta</button></div>
-    <p class="hint">Versão do app: 3</p>
+    <p class="hint">Versão do app: 4</p>
   </section>
 </div>
 
@@ -303,6 +339,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   <button role="tab" data-tab="projetos" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 12h16M10 7.5h4M10 16.5h4"/></svg>Projetos</button>
   <button role="tab" data-tab="lancar" aria-selected="false" title="Atalho no PC: tecla N"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Lançar<span class="wo"> (N)</span></span></button>
   <button role="tab" data-tab="extrato" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span id="tabExt">Extrato</span></button>
+  <button role="tab" data-tab="agenda" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agenda</button>
   <button role="tab" data-tab="resumo" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Resumo</button>
   <button role="tab" data-tab="ajustes" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Ajustes</button>
 </div></nav>
