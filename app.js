@@ -1,5 +1,6 @@
 (function(){
 "use strict";
+const APP_VERSION = 6; // ao publicar: aumente aqui, em version.json e VERSAO no sw.js
 /* ============ Configuração ============ */
 const CFG = window.MARC_CONFIG || {};
 const API = (CFG.supabaseUrl || "").replace(/\/+$/, "");
@@ -409,6 +410,7 @@ async function sync(){
     }
   }finally{
     S.syncing = false; renderSync(); render();
+    if(S.online && Date.now()-ultimaVerificacao > 60*1000) verificarAtualizacao(false);
   }
 }
 setInterval(() => { if(!document.hidden) sync(); }, 30000);
@@ -1081,7 +1083,50 @@ $("exportBtn").onclick = async () => {
 };
 
 /* ============ Início ============ */
-if("serviceWorker" in navigator){ window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(()=>{})); }
+/* ============ Atualização do app ============ */
+// Confere version.json ao abrir, a cada sincronização (no máx. 1x por minuto), ao voltar para o app e a cada 30 min.
+// Se não houver nada sendo digitado nem janela aberta, recarrega sozinho na versão nova; senão mostra um aviso.
+let swReg=null, recarregando=false, ultimaVerificacao=0;
+async function versaoPublicada(){
+  try{ const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok) return null; const j=await r.json(); return Number(j.v)||null; }catch(e){ return null; }
+}
+function podeRecarregarSozinho(){
+  const vazio = !$("qvalor").value && !$("qdesc").value;
+  return vazio && $("sheet").hidden && !S.lancando && (document.activeElement===document.body || !document.activeElement);
+}
+function aplicarAtualizacao(){
+  if(recarregando) return; recarregando=true;
+  if(swReg && swReg.waiting) swReg.waiting.postMessage("pular-espera");
+  location.reload();
+}
+function avisarAtualizacao(){
+  if(podeRecarregarSozinho()){ aplicarAtualizacao(); return; }
+  const b=$("updBanner"); b.innerHTML=""; b.hidden=false;
+  b.append(document.createTextNode("Há uma versão nova do app. "));
+  const bt=el("button","btn sm","Atualizar agora"); bt.type="button"; bt.style.marginLeft="6px"; bt.onclick=aplicarAtualizacao; b.appendChild(bt);
+}
+async function limparCopias(){ try{ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }catch(e){} }
+async function verificarAtualizacao(manual){
+  ultimaVerificacao=Date.now();
+  const info=$("updInfo");
+  if(manual && info) info.textContent="Verificando…";
+  try{ if(swReg) await swReg.update(); }catch(e){}
+  const v=await versaoPublicada();
+  if(v==null){ if(manual && info) info.textContent="Sem internet. Tente de novo com conexão."; return; }
+  if(v>APP_VERSION){
+    if(manual){ if(info) info.textContent="Atualizando para a versão "+v+"…"; await limparCopias(); aplicarAtualizacao(); }
+    else avisarAtualizacao();
+  } else if(manual && info) info.textContent="Você já está na versão mais nova ("+APP_VERSION+").";
+}
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r => { swReg=r; verificarAtualizacao(false); }).catch(()=>{});
+  let tinhaControle = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if(tinhaControle) avisarAtualizacao(); tinhaControle=true; });
+}else{ verificarAtualizacao(false); }
+document.addEventListener("visibilitychange", () => { if(!document.hidden) verificarAtualizacao(false); });
+setInterval(() => { if(!document.hidden) verificarAtualizacao(false); }, 30*60*1000);
+$("updBtn").onclick=()=>verificarAtualizacao(true);
+$("appVer").textContent=String(APP_VERSION);
 semeiaConta(); setCx(S.cxView); renderLists(); renderAccount(); render();
 if(HAS_SYNC){
   if(S.session) sync();

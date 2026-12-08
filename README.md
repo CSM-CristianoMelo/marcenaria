@@ -14,7 +14,7 @@ O que faz:
 
 Arquivos:
 - `index.html`, `app.js`: o app
-- `sw.js`: guarda o app no aparelho para abrir offline (aumente `VERSAO` a cada publicação)
+- `sw.js`, `version.json`: guarda o app no aparelho e atualiza sozinho. A cada publicação aumente juntos `APP_VERSION` (app.js), `v` (version.json) e `VERSAO` (sw.js)
 - `config.js`: endereço e chave pública do Supabase (mesmo projeto do Caixa da Família)
 - `caixa.sql`: tabelas `marc_contas` e `marc_saldos` (saldo do caixa)
 - `supabase.sql`: tabelas `marc_*` e regras do banco. Só e-mails da tabela `marc_equipe` veem os dados; o login é o mesmo do Caixa.

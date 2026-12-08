@@ -299,6 +299,7 @@ nav.tabs button{position:relative}
     <button id="sync" class="pill" type="button" title="Sincronizar agora"><span class="dot"></span><span id="syncTxt">Iniciando…</span></button>
   </header>
   <div id="banner" class="banner" hidden></div>
+  <div id="updBanner" class="banner" hidden></div>
   <div id="cxBanner" class="banner lembrete" role="status" hidden></div>
 
   <section class="view" id="v-projetos">
@@ -417,7 +418,12 @@ nav.tabs button{position:relative}
       <p class="hint" style="margin:0">iPhone: no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”. Android: no Chrome, menu ⋮ e “Instalar app”. Depois da primeira abertura com internet, o app funciona sem conexão e envia tudo quando a internet voltar.</p>
     </div>
     <div class="actions" style="margin-top:12px"><button class="btn danger" id="logout" hidden>Sair desta conta</button></div>
-    <p class="hint">Versão do app: 5</p>
+    <div class="card">
+      <span class="lbl">Atualização</span>
+      <p class="hint" style="margin-top:0">Versão do app: <b id="appVer"></b>. O app se atualiza sozinho quando abre ou sincroniza com internet.</p>
+      <div class="actions"><button class="btn" id="updBtn" type="button">Verificar atualização</button></div>
+      <p class="hint" id="updInfo" style="margin-bottom:0" aria-live="polite"></p>
+    </div>
   </section>
 </div>
 
