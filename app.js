@@ -38,18 +38,28 @@ const COLS = {
     toRow:d => ({id:d.id, tipo:d.tipo==="entrada"?"entrada":"saida", data:d.data||null, valor_centavos:d.valor==null?null:d.valor, descricao:d.descricao||"",
       projeto_id:d.projetoId||null, categoria:d.categoria||"", metodo:d.metodo||"", autor:d.autor||"", criado_em:new Date(d.criadoEm||Date.now()).toISOString(), excluido:!!d.excluido}),
     fromRow:r => ({id:r.id, tipo:r.tipo==="entrada"?"entrada":"saida", data:r.data||today(), valor:r.valor_centavos==null?null:Number(r.valor_centavos), descricao:r.descricao||"",
-      projetoId:r.projeto_id||"", categoria:r.categoria||"", metodo:r.metodo||"", autor:r.autor||"", criadoEm:Date.parse(r.criado_em)||0, excluido:!!r.excluido}) }
+      projetoId:r.projeto_id||"", categoria:r.categoria||"", metodo:r.metodo||"", autor:r.autor||"", criadoEm:Date.parse(r.criado_em)||0, excluido:!!r.excluido}) },
+  // Saldo do caixa (tabelas opcionais: se ainda não existirem no banco, ficam guardadas no aparelho)
+  conta:{ table:"marc_contas", optional:true,
+    toRow:c => ({id:c.id, nome:c.nome||"", ordem:c.ordem||0, ativo:c.ativo!==false}),
+    fromRow:r => ({id:r.id, nome:r.nome||"", ordem:Number(r.ordem)||0, ativo:r.ativo!==false, excluido:false}) },
+  saldo:{ table:"marc_saldos", optional:true,
+    toRow:x => ({id:x.id, conta_id:x.contaId, data:x.data, valor_centavos:x.valor, autor:x.autor||"", criado_em:new Date(x.criadoEm||Date.now()).toISOString(), excluido:!!x.excluido}),
+    fromRow:r => ({id:r.id, contaId:r.conta_id, data:r.data, valor:Number(r.valor_centavos)||0, autor:r.autor||"", criadoEm:Date.parse(r.criado_em)||0, excluido:!!r.excluido}) }
 };
 
 /* ============ Estado ============ */
 function loadLists(){
   const l = store.get("lists",null) || {};
-  return {saida:Array.isArray(l.saida)?l.saida:DEFAULT_LISTS.saida, entrada:Array.isArray(l.entrada)?l.entrada:DEFAULT_LISTS.entrada, mets:Array.isArray(l.mets)?l.mets:DEFAULT_LISTS.mets};
+  const o = {saida:Array.isArray(l.saida)?l.saida:DEFAULT_LISTS.saida, entrada:Array.isArray(l.entrada)?l.entrada:DEFAULT_LISTS.entrada, mets:Array.isArray(l.mets)?l.mets:DEFAULT_LISTS.mets};
+  if(Number(l.diasSaldo)>=1) o.diasSaldo=Math.round(Number(l.diasSaldo));
+  return o;
 }
 const S = {
   month: today().slice(0,7),
-  data: {proj:new Map(store.get("proj",[]).map(d=>[d.id,d])), lanc:new Map(store.get("lanc",[]).map(d=>[d.id,d]))},
-  dirty: {proj:new Set(store.get("dirty:proj",[])), lanc:new Set(store.get("dirty:lanc",[]))},
+  data: Object.fromEntries(Object.keys(COLS).map(c=>[c,new Map(store.get(c,[]).map(d=>[d.id,d]))])),
+  dirty: Object.fromEntries(Object.keys(COLS).map(c=>[c,new Set(store.get("dirty:"+c,[]))])),
+  caixaErro: "", lembreteAdiado: false, cxView: store.get("cxView","saldo"),
   lastPull: store.get("lastPull",{}),
   lists: loadLists(),
   listsDirty: store.get("listsDirty",false),
@@ -62,7 +72,7 @@ function saveLocal(){
   for(const c of Object.keys(COLS)){ store.set(c,[...S.data[c].values()]); store.set("dirty:"+c,[...S.dirty[c]]); }
   store.set("lastPull",S.lastPull);
 }
-const dirtyCount = () => S.dirty.proj.size + S.dirty.lanc.size;
+const dirtyCount = () => Object.values(S.dirty).reduce((n,x)=>n+x.size,0);
 
 /* ============ Utilidades ============ */
 function centsFrom(str){
@@ -215,7 +225,7 @@ function openLanc(id,preset,fromProj){
   if(id && !d) return;
   $("sheetTitle").textContent = id ? "Editar lançamento" : (d.tipo==="entrada" ? "Registrar recebimento" : "Registrar gasto");
   lancF.fill(d); lancF.showDelete(!!id);
-  $("sheetProj").hidden=true; $("sheetLanc").hidden=false; $("sheetBack").hidden=!fromProj; $("sheet").hidden=false;
+  $("sheetProj").hidden=true; $("sheetCx").hidden=true; $("sheetLanc").hidden=false; $("sheetBack").hidden=!fromProj; $("sheet").hidden=false;
   $("sheet").querySelector(".panel").scrollTop=0;
 }
 function closeSheet(){ $("sheet").hidden=true; sheet={mode:null}; }
@@ -228,7 +238,7 @@ function openProj(id){
   const p = id ? S.data.proj.get(id) : null;
   sheet = {mode:"proj", projId:id||null};
   $("sheetTitle").textContent = p ? (p.cliente||"Projeto") : "Novo projeto";
-  $("sheetBack").hidden=true; $("sheetLanc").hidden=true;
+  $("sheetBack").hidden=true; $("sheetLanc").hidden=true; $("sheetCx").hidden=true;
   const host=$("sheetProj"); host.hidden=false; host.innerHTML="";
   if(p){
     const c = contas(p);
@@ -345,8 +355,11 @@ async function sync(){
       return;
     }
     let mudou = false;
+    S.caixaErro = "";
     for(const c of Object.keys(COLS)){
       const C = COLS[c];
+      if(C.optional && S.caixaErro) continue;
+      try{
       // 1) envia o que foi feito neste aparelho
       const ids = [...S.dirty[c]];
       for(let i=0;i<ids.length;i+=200){
@@ -367,6 +380,11 @@ async function sync(){
         if(rows.length<1000) break;
       }
       saveLocal();
+      }catch(e){
+        if(!C.optional || !e || e.code!=="http") throw e;
+        S.caixaErro = (e.status===404 || e.status===400) ? "O saldo do caixa ainda não está ativado no banco: falta rodar o arquivo caixa.sql no Supabase. Enquanto isso, o que você registrar fica guardado neste aparelho."
+          : "Erro ao sincronizar o saldo do caixa ("+e.status+"). Fica guardado neste aparelho.";
+      }
     }
     if(S.listsDirty){
       await api("/rest/v1/marc_config?on_conflict=id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify([{id:"listas", valor:S.lists}])});
@@ -376,6 +394,7 @@ async function sync(){
       const cfg = (await rc.json())[0];
       if(cfg && cfg.valor && Array.isArray(cfg.valor.saida) && Array.isArray(cfg.valor.entrada) && Array.isArray(cfg.valor.mets)){
         const novo = {saida:cfg.valor.saida, entrada:cfg.valor.entrada, mets:cfg.valor.mets};
+        if(Number(cfg.valor.diasSaldo)>=1) novo.diasSaldo=Math.round(Number(cfg.valor.diasSaldo));
         if(JSON.stringify(novo)!==JSON.stringify(S.lists)){ S.lists=novo; store.set("lists",S.lists); renderLists(); mudou = true; }
       }
     }
@@ -442,8 +461,8 @@ $("loginForm").addEventListener("submit", async e => {
   finally{ btn.disabled=false; btn.textContent=label; if($("login").hidden){ setMode(false); $("lSenha2").value=""; } }
 });
 armButton($("logout"),"Sair desta conta",()=>dirtyCount() ? "Há "+dirtyCount()+" não enviados. Sair mesmo assim?" : "Confirmar saída",()=>{
-  ["proj","lanc","dirty:proj","dirty:lanc","lastPull","listsDirty","cred","equipe"].forEach(store.del);
-  S.data={proj:new Map(),lanc:new Map()}; S.dirty={proj:new Set(),lanc:new Set()}; S.lastPull={}; S.equipe=null; S.membro=true;
+  Object.keys(COLS).forEach(c=>{ store.del(c); store.del("dirty:"+c); }); ["lastPull","listsDirty","cred","equipe"].forEach(store.del);
+  S.data=Object.fromEntries(Object.keys(COLS).map(c=>[c,new Map()])); S.dirty=Object.fromEntries(Object.keys(COLS).map(c=>[c,new Set()])); semeiaConta(); S.lastPull={}; S.equipe=null; S.membro=true;
   endSession(""); render();
 });
 
@@ -464,7 +483,8 @@ function render(){
   $("tabExt").textContent = inc ? "Extrato ("+inc+")" : "Extrato";
   if(S.tab==="projetos") renderProjetos();
   if(S.tab==="extrato") renderList(list,inc);
-  if(S.tab==="resumo") renderResumo(list);
+  if(S.tab==="resumo"){ if(S.cxView==="mes") renderResumo(list); else if(S.cxView==="graf") renderGraficos(); else renderCaixa(); }
+  renderLembrete();
   if(S.tab==="agenda") renderAgenda();
   renderSync();
 }
@@ -590,6 +610,274 @@ function renderResumo(list){
   and.forEach(([p,c]) => miniRow(lu,projNome(p),money(c.lucro)+" · "+Math.round(c.margem*100)+"%",()=>openProj(p.id),c.lucro<0?"neg":null));
 }
 
+/* ============ Caixa: saldo atualizado à mão, lembrete e gráficos ============ */
+const MES_CURTO = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const diaNum = s => { const [y,m,d]=s.split("-").map(Number); return Math.round(Date.UTC(y,m-1,d)/864e5); };
+const diasDesde = s => diaNum(today())-diaNum(s);
+const haDias = n => n<=0 ? "hoje" : n===1 ? "ontem" : "há "+n+" dias";
+const mesAno = m => { const [y,mo]=m.split("-"); return MES_CURTO[Number(mo)-1]+"/"+y.slice(2); };
+const diasLembrete = () => { const n=Number(S.lists.diasSaldo); return n>=1 ? Math.round(n) : 7; };
+function todasContas(){ return alive("conta").sort((a,b)=>(a.ordem||0)-(b.ordem||0) || (a.nome||"").localeCompare(b.nome||"")); }
+function contasAtivas(){ return todasContas().filter(c=>c.ativo!==false); }
+function corConta(id){ const i=todasContas().findIndex(c=>c.id===id); return i<0||i>=COLORS.length-1 ? "--c9" : COLORS[i]; }
+function histConta(id){ return alive("saldo").filter(x=>x.contaId===id).sort((a,b)=>a.data.localeCompare(b.data)||(a.criadoEm||0)-(b.criadoEm||0)); }
+function ultimoSaldo(id){ const h=histConta(id); return h.length ? h[h.length-1] : null; }
+function atrasadas(){ const n=diasLembrete(); return contasAtivas().filter(c=>{ const u=ultimoSaldo(c.id); return !u || diasDesde(u.data)>=n; }); }
+function totalAtual(){ return contasAtivas().reduce((s,c)=>{ const u=ultimoSaldo(c.id); return s+(u?u.valor:0); },0); }
+function registraSaldo(contaId,data,valor){
+  const ex = alive("saldo").find(x=>x.contaId===contaId && x.data===data);
+  putLocal("saldo", ex ? Object.assign({},ex,{valor,autor:autorPadrao()}) : {id:newId(), contaId, data, valor, autor:autorPadrao(), criadoEm:Date.now(), excluido:false});
+}
+// Começa com uma conta; o id fixo evita contas repetidas quando dois aparelhos começam ao mesmo tempo.
+function semeiaConta(){ if(!S.data.conta.size){ const d={id:"c-empresa", nome:"Conta da empresa", ordem:1, ativo:true}; d.atualizadoLocal=Date.now(); S.data.conta.set(d.id,d); S.dirty.conta.add(d.id); saveLocal(); } }
+
+/* ---------- Sub-abas da página Caixa ---------- */
+function setCx(v){
+  S.cxView=v; store.set("cxView",v);
+  $$("#cxSub button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.cx===v)));
+  $("cxSaldo").hidden=v!=="saldo"; $("cxMes").hidden=v!=="mes"; $("cxGraf").hidden=v!=="graf";
+  render();
+}
+$$("#cxSub button").forEach(b=>b.onclick=()=>{ setCx(b.dataset.cx); window.scrollTo(0,0); });
+
+/* ---------- Saldo ---------- */
+function renderCaixa(){
+  const ativas=contasAtivas(), atr=new Set(atrasadas().map(c=>c.id)), n=diasLembrete();
+  $("cxErro").hidden=!S.caixaErro; $("cxErro").textContent=S.caixaErro;
+  $("cxTotal").textContent=money(totalAtual());
+  let ult=null; ativas.forEach(c=>{ const u=ultimoSaldo(c.id); if(u && (!ult || u.data>ult)) ult=u.data; });
+  $("cxUlt").textContent = ult ? "Última atualização: "+dataBR(ult)+" ("+haDias(diasDesde(ult))+")" : "Nenhum saldo registrado ainda. Toque em “Atualizar saldo”.";
+  const av=$("cxAviso"); av.hidden=!atr.size || !ult;
+  av.textContent = atr.size ? (ativas.length===1 ? "O saldo está" : (atr.size===1?"1 conta está":atr.size+" contas estão"))+" sem atualizar há "+n+" dias ou mais. O prazo do lembrete pode ser mudado em Ajustes." : "";
+  const box=$("cxContas"); box.innerHTML="";
+  if(ativas.length>1 || !ativas.length) box.appendChild(el("span","lbl",ativas.length ? "Contas" : ""));
+  if(!ativas.length) box.appendChild(el("div","empty","Nenhuma conta ativa. Adicione uma abaixo."));
+  for(const c of ativas){
+    const h=histConta(c.id), u=h[h.length-1], ant=h[h.length-2];
+    const it=el("button","item conta"); it.type="button"; it.onclick=()=>openConta(c.id); it.style.borderLeft="4px solid var("+corConta(c.id)+")";
+    it.append(el("span","d",c.nome||"Sem nome"), el("span","v num",u?money(u.valor):"—"));
+    const m=el("span","meta");
+    if(u){ m.append(el("span",null,"Atualizado em "+dataBR(u.data)+" · "+haDias(diasDesde(u.data)))); if(ant){ const d=u.valor-ant.valor; if(d) m.append(el("span","tag "+(d>0?"ok":"bad"),(d>0?"+":"−")+money(Math.abs(d)))); } }
+    else m.append(el("span",null,"Ainda sem saldo"));
+    if(atr.has(c.id)) m.append(el("span","tag inc","Atualizar"));
+    if([...S.dirty.saldo].some(id=>{ const x=S.data.saldo.get(id); return x && x.contaId===c.id; })) m.append(el("span","tag","Não enviado"));
+    it.append(m); box.appendChild(it);
+  }
+  const arq=todasContas().filter(c=>c.ativo===false); const ab=$("cxArq"); ab.hidden=!arq.length; ab.innerHTML="";
+  if(arq.length){ ab.appendChild(el("span","lbl","Contas arquivadas"));
+    arq.forEach(c=>{ const r=el("div","mini"); const b=el("button","btn sm","Reativar"); b.onclick=()=>{ putLocal("conta",Object.assign({},c,{ativo:true})); toast("Conta reativada"); }; r.append(el("span","n",c.nome),b); ab.appendChild(r); }); }
+  // Histórico das últimas alterações
+  historico($("cxHist"),8);
+}
+function historico(host,limite){
+  host.innerHTML="";
+  const todos = alive("saldo").sort((a,b)=>b.data.localeCompare(a.data)||(b.criadoEm||0)-(a.criadoEm||0));
+  if(!todos.length){ host.appendChild(el("p","hint","Cada atualização do saldo aparece aqui, com a diferença para a anterior.")); return; }
+  const varias = todasContas().length>1;
+  todos.slice(0,limite||todos.length).forEach(x=>{
+    const h=histConta(x.contaId); const i=h.findIndex(y=>y.id===x.id); const prev=i>0?h[i-1]:null;
+    const r=el("div","hrow"); const c=S.data.conta.get(x.contaId);
+    const left=el("span"); left.append(el("span","num",dataBR(x.data))); if(varias && c){ const n=el("span","faint"," · "+c.nome); left.append(n); } if(x.autor) left.append(el("span","faint"," · "+x.autor));
+    const k = prev ? x.valor-prev.valor : null;
+    r.append(left, el("b","num",money(x.valor)), el("span","num "+(k>0?"pos":k<0?"neg":"faint"), k==null?"primeiro":k?(k>0?"+":"−")+money(Math.abs(k)):"sem mudança"));
+    host.appendChild(r);
+  });
+  if(limite && todos.length>limite){ const b=el("button","linkbtn","Ver todas as "+todos.length+" alterações nos Gráficos ›"); b.style.marginTop="8px"; b.style.color="var(--accent)"; b.onclick=()=>setCx("graf"); host.appendChild(b); }
+}
+function addConta(){
+  const n=$("cxNova").value.trim(); if(!n) return;
+  if(contasAtivas().some(c=>(c.nome||"").toLowerCase()===n.toLowerCase())){ toast("Essa conta já existe"); return; }
+  const ordem=todasContas().reduce((m,c)=>Math.max(m,c.ordem||0),0)+1;
+  const id="c-"+newId(); putLocal("conta",{id,nome:n,ordem,ativo:true}); $("cxNova").value=""; openConta(id);
+}
+$("cxAdd").onclick=addConta; $("cxNova").addEventListener("keydown",e=>{ if(e.key==="Enter") addConta(); });
+
+/* ---------- Janelas: atualizar todas / uma conta ---------- */
+function abreCx(titulo){
+  sheet={mode:"cx"}; $("sheetTitle").textContent=titulo; $("sheetBack").hidden=true; $("sheetProj").hidden=true; $("sheetLanc").hidden=true;
+  const h=$("sheetCx"); h.hidden=false; h.innerHTML=""; $("sheet").hidden=false; $("sheet").querySelector(".panel").scrollTop=0; return h;
+}
+function campoValor(id,ph){ const w=el("div","vbox"); const inp=el("input"); inp.id=id; inp.inputMode="decimal"; inp.placeholder=ph; inp.autocomplete="off"; w.append(el("span",null,"R$"),inp); return [w,inp]; }
+function openBulk(){
+  const ativas=contasAtivas();
+  if(ativas.length===1) return openConta(ativas[0].id);
+  const h=abreCx("Atualizar saldo"); const f=el("form","form"); f.noValidate=true;
+  f.appendChild(el("p","hint","Preencha só as contas que mudaram. As que ficarem em branco continuam como estão."));
+  const ins=[];
+  ativas.forEach((c,i)=>{ const u=ultimoSaldo(c.id); const r=el("div","bulkrow"); const l=el("label"); l.htmlFor="bk"+i;
+    l.append(el("b",null,c.nome), el("span","hint num",u?"Último: "+money(u.valor)+" em "+dataBR(u.data):"Ainda sem saldo"));
+    const [w,inp]=campoValor("bk"+i,u?centsToInput(u.valor):"0,00"); inp.dataset.conta=c.id; ins.push(inp); r.append(l,w); f.appendChild(r); });
+  const dt=el("div","field"); dt.innerHTML='<label for="bkData">Data</label><input id="bkData" type="date">'; f.appendChild(dt);
+  const err=el("div","err"); err.hidden=true; f.appendChild(err);
+  const a=el("div","actions"); const sv=el("button","btn primary","Salvar"); sv.type="submit"; a.appendChild(sv); f.appendChild(a);
+  h.appendChild(f); f.querySelector("#bkData").value=today();
+  f.addEventListener("submit",e=>{ e.preventDefault(); err.hidden=true;
+    const data=f.querySelector("#bkData").value||today(); if(data>today()){ err.textContent="A data não pode ser no futuro."; err.hidden=false; return; }
+    const novos=[]; for(const inp of ins){ const raw=inp.value.trim(); if(!raw) continue; const v=centsFrom(raw); if(v==null){ err.textContent="Valor inválido em “"+S.data.conta.get(inp.dataset.conta).nome+"”. Use números, por exemplo 12.500,00."; err.hidden=false; inp.focus(); return; } novos.push([inp.dataset.conta,v]); }
+    if(!novos.length){ err.textContent="Preencha o saldo de pelo menos uma conta."; err.hidden=false; return; }
+    novos.forEach(([id,v])=>registraSaldo(id,data,v)); closeSheet(); S.lembreteAdiado=false; toast(novos.length===1?"Saldo atualizado":novos.length+" saldos atualizados"); });
+  if(S.wide && ins[0]) ins[0].focus();
+}
+function openConta(id){
+  const c=S.data.conta.get(id); if(!c) return;
+  const h=abreCx(c.nome||"Conta"); const hist=histConta(id); const u=hist[hist.length-1];
+  h.appendChild(el("p","hint",u ? "Saldo atual: "+money(u.valor)+" · atualizado em "+dataBR(u.data)+" ("+haDias(diasDesde(u.data))+")" : "Ainda sem saldo registrado."));
+  const f=el("form","form"); f.noValidate=true;
+  const [w,inp]=campoValor("cxVal",u?centsToInput(u.valor):"0,00");
+  const row=el("div","row2"); const fv=el("div","field"); fv.append(el("label",null,"Saldo de hoje"),w); fv.firstChild.htmlFor="cxVal";
+  const fd=el("div","field"); fd.innerHTML='<label for="cxData">Data</label><input id="cxData" type="date">'; row.append(fv,fd); f.appendChild(row);
+  const err=el("div","err"); err.hidden=true; f.appendChild(err);
+  const a=el("div","actions"); const sv=el("button","btn primary","Salvar saldo"); sv.type="submit"; a.appendChild(sv); f.appendChild(a);
+  h.appendChild(f); f.querySelector("#cxData").value=today();
+  f.addEventListener("submit",e=>{ e.preventDefault(); err.hidden=true; const v=centsFrom(inp.value); const data=f.querySelector("#cxData").value||today();
+    if(v==null){ err.textContent=inp.value.trim()?"Valor inválido. Use números, por exemplo 12.500,00.":"Digite o saldo."; err.hidden=false; return; }
+    if(data>today()){ err.textContent="A data não pode ser no futuro."; err.hidden=false; return; }
+    registraSaldo(id,data,v); S.lembreteAdiado=false; toast("Saldo salvo: "+money(v)); openConta(id); });
+  // histórico da conta
+  const hb=el("div"); hb.style.marginTop="16px"; hb.appendChild(el("span","lbl","Histórico"));
+  if(!hist.length) hb.appendChild(el("p","hint","O histórico aparece aqui a cada atualização."));
+  hist.slice().reverse().forEach((x,i,arr)=>{ const prev=arr[i+1]; const r=el("div","hrow");
+    const k=prev?x.valor-prev.valor:null;
+    const left=el("span"); left.append(el("span","num",dataBR(x.data))); if(x.autor) left.append(el("span","faint"," · "+x.autor));
+    const del=el("button","del","×"); del.type="button"; del.setAttribute("aria-label","Apagar saldo de "+dataBR(x.data));
+    let armed=false,t; del.onclick=()=>{ if(!armed){ armed=true; del.textContent="Apagar?"; del.classList.add("armed"); t=setTimeout(()=>{armed=false;del.textContent="×";del.classList.remove("armed");},3000); return; }
+      clearTimeout(t); putLocal("saldo",Object.assign({},x,{excluido:true})); toast("Saldo apagado"); openConta(id); };
+    r.append(left, el("b","num",money(x.valor)), el("span","num "+(k>0?"pos":k<0?"neg":"faint"), k==null?"":k?(k>0?"+":"−")+money(Math.abs(k)):"="), del); hb.appendChild(r); });
+  h.appendChild(hb);
+  // renomear / arquivar
+  const ed=el("div"); ed.style.marginTop="16px"; ed.appendChild(el("span","lbl","Nome da conta"));
+  const ar=el("div","addrow"); const ni=el("input"); ni.value=c.nome||""; const rb=el("button","btn","Renomear"); rb.type="button";
+  rb.onclick=()=>{ const n=ni.value.trim(); if(!n||n===c.nome) return; putLocal("conta",Object.assign({},c,{nome:n})); toast("Nome alterado"); openConta(id); };
+  ar.append(ni,rb); ed.appendChild(ar);
+  if(contasAtivas().length>1 || c.ativo===false){
+    const ab=el("button","btn danger","Arquivar conta"); ab.type="button"; ab.style.marginTop="10px";
+    armButton(ab,"Arquivar conta","Confirmar: arquivar",()=>{ const uu=ultimoSaldo(id); if(uu && uu.valor!==0) registraSaldo(id,today(),0); putLocal("conta",Object.assign({},S.data.conta.get(id),{ativo:false})); closeSheet(); toast("Conta arquivada"); });
+    ed.appendChild(ab); ed.appendChild(el("p","hint","Ao arquivar, o app registra saldo zero hoje; o histórico continua nos gráficos."));
+  }
+  h.appendChild(ed);
+  if(S.wide) inp.focus();
+}
+$("cxBulk").onclick=openBulk;
+
+/* ---------- Lembrete ---------- */
+function renderLembrete(){
+  const b=$("cxBanner"); const atr=atrasadas(); const dot=$("cxDot");
+  dot.hidden=!atr.length; dot.textContent="!";
+  const mostra = atr.length && !S.lembreteAdiado && S.tab!=="resumo" && S.membro && $("login").hidden;
+  if(!mostra){ b.hidden=true; return; }
+  b.hidden=false; b.innerHTML="";
+  const ult = contasAtivas().map(c=>ultimoSaldo(c.id)).filter(Boolean).map(u=>u.data).sort().pop();
+  b.append(el("span",null, ult ? "Hora de atualizar o saldo do caixa: a última atualização foi "+haDias(diasDesde(ult))+"." : "Registre o saldo atual do caixa da empresa para acompanhar a evolução."));
+  const g=el("span","bacts"); const ok=el("button","btn sm","Atualizar agora"); ok.onclick=()=>{ selectTab("resumo"); setCx("saldo"); openBulk(); };
+  const dp=el("button","btn sm","Depois"); dp.onclick=()=>{ S.lembreteAdiado=true; renderLembrete(); };
+  g.append(ok,dp); b.appendChild(g);
+}
+$("diasSaldo").addEventListener("change",()=>{ const n=Math.round(Number($("diasSaldo").value)); if(!(n>=1 && n<=365)){ toast("Use de 1 a 365 dias"); $("diasSaldo").value=diasLembrete(); return; } S.lists=Object.assign({},S.lists,{diasSaldo:n}); saveLists(); render(); toast("Lembrete: a cada "+n+" dias"); });
+
+/* ---------- Gráficos ---------- */
+const SVGNS="http://www.w3.org/2000/svg";
+function sv(tag,attrs,parent){ const e=document.createElementNS(SVGNS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
+const reaisCurto = c => { const r=c/100, f=x=>(Math.round(x*10)/10).toString().replace(".",","); if(Math.abs(r)>=1e6) return "R$ "+f(r/1e6)+" mi"; if(Math.abs(r)>=1e3) return "R$ "+f(r/1e3)+" mil"; return "R$ "+Math.round(r); };
+function escala(vmin,vmax){ const raw=Math.max(1,(vmax-vmin)/4); const p=Math.pow(10,Math.floor(Math.log10(raw))); const passo=[1,2,2.5,5,10].map(k=>k*p).find(k=>k>=raw); return {passo, vmin:Math.floor(vmin/passo)*passo, vmax:Math.max(passo,Math.ceil(vmax/passo)*passo)}; }
+function tipBox(host){ const t=el("div","tip"); t.hidden=true; host.appendChild(t); return t; }
+function tipLinhas(tip,titulo,linhas){ tip.innerHTML=""; tip.appendChild(el("b",null,titulo)); linhas.forEach(([cor,nome,val])=>{ const l=el("div"); const i=el("i"); i.style.background="var("+cor+")"; l.append(i,el("span",null,nome),el("span","num",val)); tip.appendChild(l); }); }
+function posTip(tip,svg,xv,W){ const r=svg.getBoundingClientRect(); tip.hidden=false; const xp=xv/W*r.width; tip.style.left=Math.min(Math.max(0,xp-tip.offsetWidth/2),r.width-tip.offsetWidth)+"px"; }
+function valorEm(pts,d){ let v=null; for(const p of pts){ if(p[0]<=d) v=p[1]; else break; } return v; }
+// Linha em degraus: o saldo fica igual até a próxima atualização.
+function lineChart(host,series,label){
+  host.innerHTML=""; host.className="lchart";
+  const all=series.flatMap(s=>s.pts); if(!all.length) return;
+  const W=Math.max(280,host.clientWidth||600), H=S.wide?260:200, L=70, R=12, T=12, B=26;
+  const ds=all.map(p=>diaNum(p[0])); const d0=Math.min(...ds), d1=Math.max(d0+1,...ds);
+  const e=escala(Math.min(0,...all.map(p=>p[1])), Math.max(1,...all.map(p=>p[1])));
+  const x=d=>L+(diaNum(d)-d0)/(d1-d0)*(W-L-R), y=v=>T+(1-(v-e.vmin)/(e.vmax-e.vmin))*(H-T-B);
+  const svg=sv("svg",{viewBox:"0 0 "+W+" "+H,width:W,height:H,role:"img","aria-label":label},host);
+  for(let v=e.vmin; v<=e.vmax+1; v+=e.passo){ sv("line",{x1:L,x2:W-R,y1:y(v),y2:y(v),class:"grid"},svg); sv("text",{x:L-6,y:y(v)+4,"text-anchor":"end",class:"ax"},svg).textContent=reaisCurto(v); }
+  const nx=W<500?3:5, used=[];
+  for(let i=0;i<nx;i++){ const dn=Math.round(d0+(d1-d0)*i/(nx-1)); const dt=new Date(dn*864e5); const s=dt.getUTCFullYear()+"-"+pad(dt.getUTCMonth()+1)+"-"+pad(dt.getUTCDate());
+    const lab=(d1-d0)<70 ? s.slice(8)+"/"+s.slice(5,7) : mesAno(s.slice(0,7)); if(used.includes(lab)) continue; used.push(lab);
+    sv("text",{x:x(s),y:H-6,"text-anchor":i===0?"start":i===nx-1?"end":"middle",class:"ax"},svg).textContent=lab; }
+  series.forEach(s=>{ if(!s.pts.length) return;
+    let dd=""; s.pts.forEach((p,i)=>{ const X=x(p[0]),Y=y(p[1]); dd += i ? " L"+X+" "+y(s.pts[i-1][1])+" L"+X+" "+Y : "M"+X+" "+Y; });
+    sv("path",{d:dd,class:"ln",style:"stroke:var("+s.cor+")"},svg);
+    if(s.pts.length<=80) s.pts.forEach(p=>{ if(p[2]) sv("circle",{cx:x(p[0]),cy:y(p[1]),r:3.5,class:"pt",style:"fill:var("+s.cor+")"},svg); }); });
+  const datas=[...new Set(all.map(p=>p[0]))].sort();
+  const cross=sv("line",{y1:T,y2:H-B,class:"cross",visibility:"hidden"},svg); const tip=tipBox(host);
+  const mostra=cx=>{ const r=svg.getBoundingClientRect(); const px=(cx-r.left)*W/r.width;
+    let best=datas[0]; datas.forEach(d=>{ if(Math.abs(x(d)-px)<Math.abs(x(best)-px)) best=d; });
+    cross.setAttribute("x1",x(best)); cross.setAttribute("x2",x(best)); cross.setAttribute("visibility","visible");
+    tipLinhas(tip,dataBR(best)+(best===today()?" (hoje)":""), series.map(s=>[s.cor,s.nome,valorEm(s.pts,best)]).filter(o=>o[2]!=null).sort((a,b)=>b[2]-a[2]).map(o=>[o[0],o[1],money(o[2])]));
+    posTip(tip,svg,x(best),W); };
+  svg.addEventListener("pointermove",e=>mostra(e.clientX)); svg.addEventListener("pointerdown",e=>mostra(e.clientX));
+  svg.addEventListener("pointerleave",()=>{ tip.hidden=true; cross.setAttribute("visibility","hidden"); });
+}
+// Colunas por mês (uma ou mais séries lado a lado) com dica ao tocar.
+function colChart(host,meses,series,label,extra){
+  host.innerHTML=""; host.className="lchart";
+  const W=Math.max(280,host.clientWidth||600), H=S.wide?240:190, L=64, R=8, T=12, B=26;
+  const vals=series.flatMap(s=>s.vals); const e=escala(0,Math.max(1,...vals));
+  const cw=(W-L-R)/meses.length, gap=Math.max(2,cw*0.22), bw=(cw-gap)/series.length;
+  const y=v=>T+(1-(v-e.vmin)/(e.vmax-e.vmin))*(H-T-B);
+  const svg=sv("svg",{viewBox:"0 0 "+W+" "+H,width:W,height:H,role:"img","aria-label":label},host);
+  for(let v=e.vmin; v<=e.vmax+1; v+=e.passo){ sv("line",{x1:L,x2:W-R,y1:y(v),y2:y(v),class:"grid"},svg); sv("text",{x:L-6,y:y(v)+4,"text-anchor":"end",class:"ax"},svg).textContent=reaisCurto(v); }
+  const passoLab = meses.length>8 && W<560 ? 2 : 1;
+  const hl=sv("rect",{y:T,height:H-T-B,width:cw,class:"hl",visibility:"hidden"},svg);
+  meses.forEach((m,i)=>{ const x0=L+i*cw+gap/2;
+    series.forEach((s,k)=>{ const v=s.vals[i]; if(v>0) sv("rect",{x:x0+k*bw,y:y(v),width:Math.max(1,bw-1),height:Math.max(1,y(0)-y(v)),rx:2,style:"fill:var("+s.cor+")"},svg); });
+    if((meses.length-1-i)%passoLab===0) sv("text",{x:L+i*cw+cw/2,y:H-6,"text-anchor":"middle",class:"ax"+(m===today().slice(0,7)?" cur":"")},svg).textContent=mesAno(m); });
+  const tip=tipBox(host);
+  const mostra=cx=>{ const r=svg.getBoundingClientRect(); const px=(cx-r.left)*W/r.width; const i=Math.min(meses.length-1,Math.max(0,Math.floor((px-L)/cw)));
+    hl.setAttribute("x",L+i*cw); hl.setAttribute("visibility","visible");
+    const ls=series.map(s=>[s.cor,s.nome,money(s.vals[i])]); if(extra) ls.push(...extra(i));
+    tipLinhas(tip,monthName(meses[i]),ls); posTip(tip,svg,L+i*cw+cw/2,W); };
+  svg.addEventListener("pointermove",e=>mostra(e.clientX)); svg.addEventListener("pointerdown",e=>mostra(e.clientX));
+  svg.addEventListener("pointerleave",()=>{ tip.hidden=true; hl.setAttribute("visibility","hidden"); });
+}
+function ultimos12(){ const out=[]; for(let k=11;k>=0;k--) out.push(shiftMonth(today().slice(0,7),-k)); return out; }
+function serieSaldos(){
+  const contas=todasContas(); const hs=new Map(contas.map(c=>[c.id,histConta(c.id)]));
+  const datas=[...new Set(alive("saldo").filter(x=>S.data.conta.has(x.contaId)).map(x=>x.data))].sort();
+  if(datas.length && datas[datas.length-1]<today()) datas.push(today());
+  const porConta=new Map(contas.map(c=>[c.id,[]])); const total=[];
+  datas.forEach(d=>{ let t=0, algum=false;
+    contas.forEach(c=>{ const h=hs.get(c.id); let v=null; for(const x of h){ if(x.data<=d) v=x.valor; else break; }
+      if(v!=null){ porConta.get(c.id).push([d,v,h.some(x=>x.data===d)]); t+=v; algum=true; } });
+    if(algum) total.push([d,t,alive("saldo").some(x=>x.data===d)]); });
+  return {contas,porConta,total};
+}
+function renderGraficos(){
+  const {contas,porConta,total}=serieSaldos(); const atual=totalAtual();
+  $("gTotal").textContent=money(atual);
+  const delta=(dias,e)=>{ const dt=new Date(); dt.setDate(dt.getDate()-dias); const ref=valorEm(total,ymd(dt)); if(ref==null){ e.textContent="—"; e.className="num"; return; } const k=atual-ref; e.textContent=(k>0?"+":k<0?"−":"")+money(Math.abs(k)); e.className="num "+(k>0?"in":k<0?"out":""); };
+  delta(30,$("g30")); delta(365,$("g365"));
+  // evolução do saldo
+  const semSaldo=!total.length; $("gSaldoVazio").hidden=!semSaldo; $("chSaldo").hidden=semSaldo;
+  if(!semSaldo) lineChart($("chSaldo"),[{nome:"Saldo",cor:"--accent",pts:total}],"Evolução do saldo do caixa");
+  const ser=contas.filter(c=>porConta.get(c.id).length).map(c=>({nome:c.nome+(c.ativo===false?" (arquivada)":""),cor:corConta(c.id),pts:porConta.get(c.id)}));
+  $("gContasCard").hidden = ser.length<2;
+  if(ser.length>=2){ lineChart($("chContas"),ser,"Saldo de cada conta"); const lg=$("gContasLeg"); lg.innerHTML=""; ser.forEach(s=>{ const x=el("span"); const i=el("i"); i.style.background="var("+s.cor+")"; x.append(i,document.createTextNode(s.nome)); lg.appendChild(x); }); }
+  // entradas e saídas por mês
+  const meses=ultimos12(); const ent=meses.map(()=>0), sai=meses.map(()=>0);
+  alive("lanc").forEach(l=>{ const i=meses.indexOf((l.data||"").slice(0,7)); if(i<0||l.valor==null) return; if(l.tipo==="entrada") ent[i]+=l.valor; else sai[i]+=l.valor; });
+  colChart($("chES"),meses,[{nome:"Entradas",cor:"--pos",vals:ent},{nome:"Saídas",cor:"--neg",vals:sai}],"Entradas e saídas por mês",
+    i=>{ const k=ent[i]-sai[i]; return [["--muted","Resultado",(k<0?"− ":"")+money(Math.abs(k))]]; });
+  const te=ent.reduce((a,b)=>a+b,0), ts=sai.reduce((a,b)=>a+b,0);
+  $("gESTot").textContent="Nos últimos 12 meses: entrou "+money(te)+", saiu "+money(ts)+", resultado "+(te-ts<0?"− ":"")+money(Math.abs(te-ts))+".";
+  // valor de projetos por mês: fechados (pelo mês do primeiro recebimento; sem recebimento, pelo cadastro) e orçamentos feitos
+  const fech=meses.map(()=>0), orc=meses.map(()=>0), nF=meses.map(()=>0), nO=meses.map(()=>0);
+  const primeiraEntrada=new Map(); alive("lanc").forEach(l=>{ if(l.tipo==="entrada" && l.projetoId){ const d=primeiraEntrada.get(l.projetoId); if(!d||l.data<d) primeiraEntrada.set(l.projetoId,l.data); } });
+  alive("proj").forEach(p=>{ if(!p.valor) return; const cad=ymd(new Date(p.criadoEm||Date.now())).slice(0,7);
+    const io=meses.indexOf(cad); if(io>=0){ orc[io]+=p.valor; nO[io]++; }
+    if(p.status==="Orçamento"||p.status==="Perdido") return;
+    const m=(primeiraEntrada.get(p.id)||"").slice(0,7)||cad; const i=meses.indexOf(m); if(i>=0){ fech[i]+=p.valor; nF[i]++; } });
+  colChart($("chProj"),meses,[{nome:"Fechados",cor:"--accent",vals:fech},{nome:"Orçados",cor:"--c2",vals:orc}],"Valor de projetos por mês",
+    i=>[["--muted","Qtd. fechados / orçados",nF[i]+" / "+nO[i]]]);
+  const tf=fech.reduce((a,b)=>a+b,0), to=orc.reduce((a,b)=>a+b,0);
+  $("gProjTot").textContent="Nos últimos 12 meses: "+money(tf)+" em projetos fechados"+(to?" ("+Math.round(tf/to*100)+"% do valor orçado)":"")+".";
+  historico($("gHist"));
+}
+let rsz; window.addEventListener("resize",()=>{ clearTimeout(rsz); rsz=setTimeout(()=>{ if(S.tab==="resumo" && S.cxView==="graf") renderGraficos(); },150); });
+
 /* ============ Agenda (calendário) ============ */
 const curto = c => { const v=c/100; if(v>=1e6) return (v/1e6).toLocaleString("pt-BR",{maximumFractionDigits:1})+"M"; if(v>=1000) return (v/1000).toLocaleString("pt-BR",{maximumFractionDigits:v>=1e4?0:1})+"k"; return Math.round(v).toLocaleString("pt-BR"); };
 function diaDados(){
@@ -655,7 +943,7 @@ function addTo(key){ const inp=$(key+"New"); const v=inp.value.trim(); if(!v) re
 ["saida","entrada","mets"].forEach(k => { $(k+"Add").onclick=()=>addTo(k); $(k+"New").addEventListener("keydown",e=>{ if(e.key==="Enter") addTo(k); }); });
 
 function renderAccount(){
-  $("nome").value = S.nome;
+  $("nome").value = S.nome; $("diasSaldo").value = diasLembrete();
   $("nome").placeholder = autorPadrao() || "Como aparece nos lançamentos";
   $("contaInfo").textContent = !HAS_SYNC ? "Sincronização ainda não configurada: os dados ficam só neste aparelho."
     : S.session ? "Conectado como "+(S.session.user.email||"")+"." : "";
@@ -794,7 +1082,7 @@ $("exportBtn").onclick = async () => {
 
 /* ============ Início ============ */
 if("serviceWorker" in navigator){ window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(()=>{})); }
-renderLists(); renderAccount(); render();
+semeiaConta(); setCx(S.cxView); renderLists(); renderAccount(); render();
 if(HAS_SYNC){
   if(S.session) sync();
   else silentLogin().then(ok => { if(ok){ renderAccount(); sync(); } else showLogin(""); });

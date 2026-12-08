@@ -173,6 +173,48 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
 .login h1{margin:0;font-size:22px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;font-size:14px;max-width:calc(100% - 32px)}
 
+/* Caixa: saldo, lembrete e gráficos */
+.sub{display:flex;background:var(--surface-2);border-radius:12px;padding:3px;gap:2px;margin-bottom:12px}
+.sub button{flex:1;border:0;background:transparent;border-radius:9px;padding:8px 10px;font-weight:700;font-size:14px;color:var(--muted)}
+.sub button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.saltop{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.saltop .big{font-size:32px;font-weight:800;letter-spacing:-.02em}
+.saltop .btn{flex:0 0 auto}
+.item.conta .v{font-size:16px}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hrow:last-child{border-bottom:0}
+.hrow .faint,.faint{color:var(--muted)} .hrow .pos,.pos{color:var(--pos);font-weight:700} .hrow .neg,.neg{color:var(--neg);font-weight:700}
+.hrow .del{border:0;background:transparent;color:var(--muted);font-size:18px;min-width:32px;height:32px;border-radius:8px}
+.hrow .del.armed{background:var(--danger);color:#fff;font-size:13px;font-weight:700}
+.bulkrow{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.bulkrow label{display:flex;flex-direction:column;min-width:0}
+.vbox{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 10px;height:44px}
+.vbox:focus-within{border-color:var(--accent)}
+.vbox span{color:var(--muted);font-weight:700}
+.vbox input{flex:1;min-width:0;border:0;background:transparent;font-size:17px;font-weight:700;outline:none;text-align:right}
+.vbox input::placeholder{color:var(--muted);opacity:.5;font-weight:500}
+.lembrete{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lembrete .bacts{display:flex;gap:6px;margin-left:auto}
+.lembrete .btn{background:var(--surface);color:var(--fg)}
+nav.tabs button{position:relative}
+.cxdot{position:absolute;top:6px;left:calc(50% + 8px);min-width:16px;height:16px;border-radius:8px;background:var(--warn);color:#fff;font-size:10.5px;font-weight:800;line-height:16px;text-align:center}
+.lchart{position:relative}
+.lchart svg{display:block;max-width:100%;height:auto;touch-action:pan-y}
+.lchart .grid{stroke:var(--line);stroke-width:1}
+.lchart .ax{fill:var(--muted);font-size:11px;font-family:var(--font)}
+.lchart .ax.cur{fill:var(--fg);font-weight:700}
+.lchart .ln{fill:none;stroke-width:2.2;stroke-linejoin:round}
+.lchart .pt{stroke:var(--surface);stroke-width:2}
+.lchart .cross{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+.lchart .hl{fill:var(--surface-2);opacity:.7}
+.tip{position:absolute;top:0;z-index:3;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;box-shadow:0 6px 20px rgba(0,0,0,.12);pointer-events:none;min-width:170px}
+.tip b{display:block;margin-bottom:4px}
+.tip div{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:6px;align-items:center}
+.tip i{width:10px;height:10px;border-radius:3px}
+.ckpi .kpi span{font-size:clamp(11.5px,3.4vw,16px)}
+.gleg{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:8px}
+.gleg span{display:inline-flex;align-items:center;gap:5px} .gleg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+
 /* ===== Modo PC (tela ≥1000px): menu lateral, conteúdo em toda a largura, tabelas, lançar em janela (igual ao Caixa da Família) ===== */
 .side-brand,.lhead,.busca,#lancarBk,.wo{display:none}
 .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
@@ -227,10 +269,19 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   #v-agenda>.month,#v-agenda>.legend{grid-column:1/-1}
   #v-agenda>.legend{margin:0}
   #v-agenda .dayinfo{margin-top:0;position:sticky;top:24px}
-  #v-resumo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
-  #v-resumo>.month,#v-resumo>.kpis,#v-resumo>.actions,#v-resumo>.hint{grid-column:1/-1}
-  #v-resumo>.card,#v-resumo>.actions{margin:0!important}
-  #v-resumo .actions .btn{flex:0 0 auto}
+  #v-resumo .sub{max-width:460px;margin-right:200px}
+  #cxMes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+  #cxMes[hidden],#cxGraf[hidden],#cxSaldo[hidden]{display:none}
+  #cxMes>.month,#cxMes>.kpis,#cxMes>.actions,#cxMes>.hint{grid-column:1/-1}
+  #cxMes>.card,#cxMes>.actions{margin:0!important}
+  #cxMes .actions .btn{flex:0 0 auto}
+  #cxSaldo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+  #cxSaldo>*{margin:0!important}
+  #cxSaldo>.saltop,#cxSaldo>.banner{grid-column:1/-1}
+  #cxGraf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+  #cxGraf>*{margin:0!important}
+  #cxGraf>.kpis,#cxGraf>.full{grid-column:1/-1}
+  .cxdot{position:static;margin-left:auto}
   #v-ajustes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;max-width:1400px;padding-top:16px}
   #v-ajustes>*{margin:0!important}
   #v-ajustes>.hint,#v-ajustes>.actions{grid-column:1/-1}
@@ -248,6 +299,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
     <button id="sync" class="pill" type="button" title="Sincronizar agora"><span class="dot"></span><span id="syncTxt">Iniciando…</span></button>
   </header>
   <div id="banner" class="banner" hidden></div>
+  <div id="cxBanner" class="banner lembrete" role="status" hidden></div>
 
   <section class="view" id="v-projetos">
     <div class="actions" style="margin-bottom:12px"><button class="btn primary" id="novoProj">+ Novo projeto</button></div>
@@ -276,6 +328,23 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   </section>
 
   <section class="view" id="v-resumo" hidden>
+    <div class="sub" id="cxSub" role="group" aria-label="Seção"><button type="button" data-cx="saldo" aria-pressed="true">Saldo</button><button type="button" data-cx="mes" aria-pressed="false">Mês</button><button type="button" data-cx="graf" aria-pressed="false">Gráficos</button></div>
+    <div id="cxSaldo">
+      <div class="card saltop">
+        <div><span class="lbl">Saldo atual do caixa</span><div id="cxTotal" class="big num">R$ 0,00</div><p class="hint" id="cxUlt" style="margin:2px 0 0"></p></div>
+        <button class="btn primary" id="cxBulk" type="button">Atualizar saldo</button>
+      </div>
+      <div class="banner" id="cxAviso" hidden></div>
+      <div class="banner" id="cxErro" hidden></div>
+      <div>
+        <div id="cxContas"></div>
+        <div class="addrow" style="margin-top:10px"><input id="cxNova" placeholder="Outra conta, ex.: Dinheiro na oficina"><button class="btn" id="cxAdd" type="button">Adicionar</button></div>
+        <p class="hint">Quer separar o dinheiro em mais de um lugar (banco, dinheiro vivo, aplicação)? Adicione contas; o saldo atual é a soma delas.</p>
+        <div id="cxArq" class="card" hidden></div>
+      </div>
+      <div class="card"><h2>Últimas alterações</h2><div id="cxHist"></div></div>
+    </div>
+    <div id="cxMes" hidden>
     <div class="month"><button class="prevM" aria-label="Mês anterior">‹</button><div class="m mLabel"></div><button class="nextM" aria-label="Próximo mês">›</button></div>
     <div class="kpis">
       <div class="kpi"><b>Entrou</b><span id="kIn" class="num in"></span></div>
@@ -288,6 +357,19 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
     <div class="card"><h2>Lucro previsto dos projetos em andamento</h2><div id="lucros"></div></div>
     <div class="actions" style="margin-top:12px"><button class="btn primary" id="exportBtn">Exportar mês para Excel</button></div>
     <p class="hint" id="exportHint"></p>
+    </div>
+    <div id="cxGraf" hidden>
+      <div class="kpis ckpi">
+        <div class="kpi"><b>Saldo atual</b><span id="gTotal" class="num"></span></div>
+        <div class="kpi"><b>Em 30 dias</b><span id="g30" class="num"></span></div>
+        <div class="kpi"><b>Em 12 meses</b><span id="g365" class="num"></span></div>
+      </div>
+      <div class="card full" style="margin-top:12px"><h2>Evolução do saldo</h2><p class="hint" id="gSaldoVazio" hidden>Atualize o saldo algumas vezes para ver a evolução aqui.</p><div id="chSaldo"></div></div>
+      <div class="card full" id="gContasCard" hidden><h2>Saldo por conta</h2><div id="chContas"></div><div class="gleg" id="gContasLeg"></div></div>
+      <div class="card"><h2>Entradas e saídas por mês</h2><div id="chES"></div><div class="gleg"><span><i style="background:var(--pos)"></i>Entradas</span><span><i style="background:var(--neg)"></i>Saídas</span></div><p class="hint" id="gESTot" style="margin-bottom:0"></p></div>
+      <div class="card"><h2>Valor de projetos por mês</h2><div id="chProj"></div><div class="gleg"><span><i style="background:var(--accent)"></i>Fechados (mês do 1º recebimento)</span><span><i style="background:var(--c2)"></i>Orçados (mês do cadastro)</span></div><p class="hint" id="gProjTot" style="margin-bottom:0"></p></div>
+      <div class="card full"><h2>Histórico de alterações do saldo</h2><div id="gHist"></div></div>
+    </div>
   </section>
 
   <section class="view" id="v-ajustes" hidden>
@@ -310,6 +392,11 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
       </div>
     </div>
     <div class="card">
+      <span class="lbl">Lembrete do saldo do caixa</span>
+      <div class="addrow" style="align-items:center"><span>Lembrar a cada</span><input id="diasSaldo" type="number" min="1" max="365" inputmode="numeric" style="flex:0 0 80px;text-align:center"><span>dias</span></div>
+      <p class="hint" style="margin-bottom:0">Quando o saldo passa desse prazo sem atualização, aparece um aviso no topo do app e um sinal na aba Caixa.</p>
+    </div>
+    <div class="card">
       <span class="lbl">Categorias de gasto</span>
       <div class="listedit" id="saidaEdit"></div>
       <div class="addrow"><input id="saidaNew" placeholder="Nova categoria de gasto"><button class="btn" id="saidaAdd">Adicionar</button></div>
@@ -330,7 +417,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
       <p class="hint" style="margin:0">iPhone: no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”. Android: no Chrome, menu ⋮ e “Instalar app”. Depois da primeira abertura com internet, o app funciona sem conexão e envia tudo quando a internet voltar.</p>
     </div>
     <div class="actions" style="margin-top:12px"><button class="btn danger" id="logout" hidden>Sair desta conta</button></div>
-    <p class="hint">Versão do app: 4</p>
+    <p class="hint">Versão do app: 5</p>
   </section>
 </div>
 
@@ -340,7 +427,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   <button role="tab" data-tab="lancar" aria-selected="false" title="Atalho no PC: tecla N"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Lançar<span class="wo"> (N)</span></span></button>
   <button role="tab" data-tab="extrato" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span id="tabExt">Extrato</span></button>
   <button role="tab" data-tab="agenda" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agenda</button>
-  <button role="tab" data-tab="resumo" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Resumo</button>
+  <button role="tab" data-tab="resumo" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/></svg>Caixa<span id="cxDot" class="cxdot" hidden></span></button>
   <button role="tab" data-tab="ajustes" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Ajustes</button>
 </div></nav>
 
@@ -348,6 +435,7 @@ nav.tabs button[aria-selected="true"]{color:var(--accent)}
   <div class="head"><button class="back" id="sheetBack" hidden>‹ Projeto</button><h2 id="sheetTitle"></h2><button class="x" id="sheetClose" aria-label="Fechar">×</button></div>
   <div id="sheetProj" hidden></div>
   <div id="sheetLanc" hidden></div>
+  <div id="sheetCx" hidden></div>
 </div></div>
 
 <div id="login" class="login" hidden>
